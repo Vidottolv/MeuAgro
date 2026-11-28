@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useWorkspace } from '../shared/useWorkspace.js';
 import { workspaceRpc, workspaceFunction } from '../../services/workspaceService.js';
 import { safePlanUrl } from './onboardingModel.js';
+defineProps({ requiredPlan: { type: Boolean, default: false } });
 const emit = defineEmits(['updated']);
 const selected = ref(''),
   method = ref('PIX'),
@@ -172,9 +173,12 @@ function https(value) {
           <label for="checkout-method">Pagamento da mensalidade</label>
           <select id="checkout-method" v-model="method">
             <option value="PIX">Pix</option>
-            <option value="BOLETO">Boleto</option>
+            <option value="CREDIT_CARD">Cartão de crédito — recorrente mensal</option>
           </select>
-          <p>Você revisará as condições antes de criar qualquer cobrança.</p>
+          <p>
+            Pix: pagamento manual a cada mês. Cartão: cobrança mensal recorrente autorizada na
+            página do Asaas. Você revisará as condições antes de criar qualquer cobrança.
+          </p>
           <button :disabled="!selected">Revisar contratação</button>
         </fieldset>
       </form>
@@ -186,7 +190,13 @@ function https(value) {
             >R$ {{ (current.amount_cents / 100).toFixed(2).replace('.', ',') }} por mês</strong
           >
           •
-          {{ current.billing_type === 'PIX' ? 'Pix' : 'Boleto' }}
+          {{
+            current.billing_type === 'CREDIT_CARD'
+              ? 'Cartão de crédito recorrente'
+              : current.billing_type === 'PIX'
+                ? 'Pix'
+                : 'Boleto'
+          }}
         </p>
         <p>
           Limite de {{ current.plan_snapshot.seat_limit }} pessoas, incluindo o titular.
@@ -197,7 +207,7 @@ function https(value) {
               : (current.plan_snapshot.storage_bytes / 1073741824).toFixed(2) + ' GB'
           }}.
         </p>
-        <p v-if="current.plan_snapshot.trial_days > 0">
+        <p v-if="!requiredPlan && current.plan_snapshot.trial_days > 0">
           Este plano oferece {{ current.plan_snapshot.trial_days }} dias de teste para contas
           elegíveis. Esta contratação cria uma assinatura paga; para experimentar sem cobrança, use
           a área Condições comerciais, teste e troca de plano.
@@ -218,8 +228,7 @@ function https(value) {
           Vigência atual: {{ new Date(data.valid_until).toLocaleString('pt-BR') }}.
         </p>
         <p v-else>
-          Sem período ativo confirmado. Após o vínculo, a gravação de dados protegidos depende de
-          vigência paga ou concedida.
+          Sem período ativo confirmado. Os recursos do plano dependem da confirmação do pagamento.
         </p>
         <details :open="current.status === 'quoted'">
           <summary>
@@ -230,8 +239,9 @@ function https(value) {
           </p>
           <p class="conditions">{{ current.terms_snapshot.conditions }}</p>
           <p>
-            As cobranças são mensais até o cancelamento. Pix/boleto exigem pagamento manual a cada
-            mês. Não há débito automático via Pix.
+            As cobranças são mensais até o cancelamento. Pix e boleto exigem pagamento manual a cada
+            mês. O cartão de crédito é informado na página do Asaas e utilizado nas próximas
+            cobranças mensais autorizadas. Não há débito automático via Pix.
           </p>
           <p v-if="current.terms_snapshot.support_email">
             Atendimento: {{ current.terms_snapshot.support_email }}
@@ -318,7 +328,11 @@ function https(value) {
           :href="safePlanUrl(current.invoice_url)"
           target="_blank"
           rel="noopener noreferrer"
-          >Abrir pagamento no Asaas</a
+          >{{
+            current.billing_type === 'CREDIT_CARD'
+              ? 'Informar cartão e autorizar recorrência no Asaas'
+              : 'Pagar mensalidade no Asaas'
+          }}</a
         >
         <button
           v-if="current.accepted_at && !['cancelled', 'rejected'].includes(current.status)"

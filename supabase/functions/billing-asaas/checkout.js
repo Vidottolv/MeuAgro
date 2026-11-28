@@ -68,7 +68,7 @@ export async function checkoutAction({
     if (
       !uuid(body.operation) ||
       typeof body.plan !== 'string' ||
-      !['PIX', 'BOLETO'].includes(body.method)
+      !['PIX', 'CREDIT_CARD'].includes(body.method)
     )
       return reply({ error: 'Selecione plano e forma de pagamento.' }, 400);
     const result = await admin.rpc('app_checkout_quote', {
@@ -221,6 +221,7 @@ export async function checkoutAction({
           nextDueDate: q.due_date,
           description: 'MeuAgro — ' + q.plan_snapshot.name,
           externalReference: subRef,
+          ...(q.billing_type === 'PIX' ? { pixAutomaticAuthorizationMode: 'DISABLED' } : {}),
         });
         post = null;
       }

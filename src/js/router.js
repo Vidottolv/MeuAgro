@@ -1,4 +1,4 @@
-import { resolveAccessMode, liteRouteAllowed } from '../services/accessModeService.js';
+import { resolveAccessMode, liteRouteAllowed, checkoutRouteAllowed } from '../services/accessModeService.js';
 import {scrollToRouteAnchor} from '../modules/shared/routeAnchor.js';
 import {setPushSession} from '../services/tradePushService.js';
 const renderManagement = async c => (await import('../modules/commerce/mount.js')).renderManagement(c);
@@ -159,6 +159,12 @@ const privateRoute = (render) => ({
 });
 
 const routes = {
+  '/choose-plan': privateRoute(async ({ session }) => {
+    const { withShell } = await import('../modules/shared/mountShell.js');
+    const { default: Page } = await import('../modules/onboarding/ChoosePlanPage.vue');
+    const app = withShell({session,title:'Plano e pagamento',activeNav:'checkout'})(Page);
+    app.mount('#app'); return () => app.unmount();
+  }),
   '/consultor/lite': privateRoute(async c => (await import('../modules/lite/mount.js')).renderLite(c)),
   '/consultor/lite/vendas': privateRoute(async c => (await import('../modules/lite/mount.js')).renderLite(c)),
   '/consultor/lite/comissoes': privateRoute(async c => (await import('../modules/lite/mount.js')).renderLite(c)),
@@ -1007,6 +1013,16 @@ export async function renderRoute() {
       cleanupCurrentPage = null;
     }
 
+    // Public help must work even if Auth or the plan endpoint is unavailable.
+    const path = getCurrentPath();
+    if (path === '/help') {
+      setTradeNotificationSession(null); setPushSession(null);
+      const disposeHelp = await (await import('../modules/account/mount.js')).renderHelpPage({session:null});
+      const stopHelpAnchor = scrollToRouteAnchor(window.location.hash);
+      cleanupCurrentPage = () => { stopHelpAnchor(); disposeHelp?.(); };
+      return;
+    }
+
     let session = null;
 
     try {
@@ -1020,22 +1036,28 @@ export async function renderRoute() {
     }
 
     let access;
+    const loadingRoot = document.getElementById('app');
+    loadingRoot.replaceChildren();
+    const loadingMessage = document.createElement('p');
+    loadingMessage.textContent = 'Verificando acesso ao MeuAgro…';
+    loadingMessage.setAttribute('role','status');
+    loadingMessage.style.padding = '24px';
+    loadingRoot.append(loadingMessage);
     try { access = await resolveAccessMode(session); }
     catch (error) {
       setTradeNotificationSession(null); setPushSession(null);
-      const root = document.getElementById('app');
-      root.replaceChildren();
-      const panel = document.createElement('section'); panel.className = 'rural-panel';
-      const message = document.createElement('p'); message.setAttribute('role','alert'); message.textContent = error.message;
-      const retry = document.createElement('button'); retry.className = 'button'; retry.textContent = 'Tentar novamente'; retry.onclick = () => { void renderRoute(); };
-      const help = document.createElement('a'); help.href='/help'; help.textContent='Abrir ajuda pública';
-      panel.append(message,retry,help); root.append(panel); return;
+      const {createApp} = await import('vue');
+      const {default:Page} = await import('../modules/account/AccessRecoveryPage.vue');
+      loadingRoot.replaceChildren();
+      const app=createApp(Page,{message:error.message,retry:()=>renderRoute()});
+      app.mount('#app');cleanupCurrentPage=()=>app.unmount();return;
     }
-    setTradeNotificationSession(access.mode === 'lite' ? null : session);
-    setPushSession(access.mode === 'lite' ? null : session);
-    const path =
-      getCurrentPath();
+    setTradeNotificationSession(access.mode === 'full' ? session : null);
+    setPushSession(access.mode === 'full' ? session : null);
 
+    if (session && access.mode === 'checkout' && !checkoutRouteAllowed(path)) {
+      navigate('/choose-plan', {replace:true}); return;
+    }
     if (session && access.mode === 'lite' && !liteRouteAllowed(path)) {
       navigate('/consultor/lite', { replace: true });
       return;
@@ -1043,6 +1065,9 @@ export async function renderRoute() {
     if (session && access.mode === 'full' && path.startsWith('/consultor/lite')) {
       navigate('/consultor', { replace: true });
       return;
+    }
+    if (session && access.mode !== 'checkout' && path === '/choose-plan') {
+      navigate(access.mode === 'lite' ? '/consultor/lite' : '/dashboard', {replace:true}); return;
     }
     if (path === '/') {
       navigate(

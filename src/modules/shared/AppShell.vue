@@ -51,7 +51,7 @@ const commercial = [
           <p class="app-topbar__eyebrow">{{ eyebrow }}</p>
           <h1 class="app-topbar__title">{{ title }}</h1>
           <button
-            v-if="accessMode.mode !== 'lite'"
+            v-if="accessMode.mode === 'full'"
             type="button"
             class="button commerce-mode-button"
             :data-app-route="activeNav === 'commerce' ? '/dashboard' : '/consultor'"
@@ -71,7 +71,7 @@ const commercial = [
             >?</a
           >
           <a
-            v-if="accessMode.mode !== 'lite'"
+            v-if="accessMode.mode === 'full'"
             href="/notificacoes/compras"
             class="trade-bell"
             :aria-label="'Avisos de compras' + (count ? ', ' + count + ' não lidos' : '')"
@@ -90,11 +90,16 @@ const commercial = [
         </div>
       </header>
     </div>
-    <OfflineBanner v-if="accessMode.mode !== 'lite'" />
+    <OfflineBanner v-if="accessMode.mode === 'full'" />
     <main class="app-content"><slot /></main>
     <div class="bottom-nav-wrap">
+      <nav v-if="accessMode.mode === 'checkout'" class="commerce-nav" aria-label="Contratação">
+        <a href="/choose-plan" data-link
+          ><AppIcon name="briefcase" /><span>Plano e pagamento</span></a
+        ><a href="/more/profile" data-link><AppIcon name="more" /><span>Minha conta</span></a>
+      </nav>
       <nav
-        v-if="accessMode.mode === 'lite'"
+        v-else-if="accessMode.mode === 'lite'"
         class="lite-nav commerce-nav"
         aria-label="Consultor Lite"
       >

@@ -1,6 +1,8 @@
 import { reactive } from 'vue';
 import { supabase } from '../js/supabase.js';
 export const accessMode = reactive({ mode: 'unknown', active: false, protected: false });
+// Must include the mandatory subscription screen returned by stage 60.
+const ACCESS_MODES = ['full', 'lite', 'checkout'];
 let currentUser = '';
 export async function resolveAccessMode(session) {
   const user = session?.user?.id || '';
@@ -13,9 +15,18 @@ export async function resolveAccessMode(session) {
     try {
       cached = localStorage.getItem(key);
     } catch {}
-    if (!['full', 'lite'].includes(cached))
+    let snapshot;
+    try {
+      snapshot = JSON.parse(cached);
+    } catch {
+      snapshot = { mode: cached };
+    }
+    if (!snapshot || !ACCESS_MODES.includes(snapshot.mode))
       throw Error('Conecte-se para identificar o plano da conta.');
-    Object.assign(accessMode, { mode: cached });
+    // For newly enrolled accounts, an offline snapshot never extends the paid period.
+    const expired =
+      snapshot.legacy_access === false && !(Date.parse(snapshot.valid_until) > Date.now());
+    Object.assign(accessMode, snapshot, { mode: expired ? 'checkout' : snapshot.mode });
     return accessMode;
   }
   const { data, error } = await supabase.rpc('app_lite_access');
@@ -24,12 +35,24 @@ export async function resolveAccessMode(session) {
   if (error && !['PGRST202', '42883'].includes(error.code))
     throw Error('Não foi possível verificar o plano. Atualize a página para tentar novamente.');
   const value = error ? { mode: 'full', active: true } : data;
-  if (!['full', 'lite'].includes(value?.mode)) throw Error('Resposta de plano inválida.');
-  if (value.mode === 'lite' && !value.protected)
-    throw Error('O administrador precisa ativar a proteção do plano Lite no Supabase.');
+  if (!ACCESS_MODES.includes(value?.mode))
+    throw Error(
+      'A resposta de plano não é compatível com esta versão. Atualize o aplicativo e confira a publicação da etapa 60.',
+    );
+  if (['lite', 'checkout'].includes(value.mode) && !value.protected)
+    throw Error('O administrador precisa ativar a proteção de acesso por plano no Supabase.');
   Object.assign(accessMode, value);
   try {
-    localStorage.setItem(key, value.mode);
+    localStorage.setItem(
+      key,
+      typeof value.legacy_access === 'boolean'
+        ? JSON.stringify({
+            mode: value.mode,
+            legacy_access: value.legacy_access,
+            valid_until: value.valid_until || null,
+          })
+        : value.mode,
+    );
   } catch {}
   return accessMode;
 }
@@ -47,4 +70,17 @@ export function liteRouteAllowed(path) {
       '/forgot-password',
     ].includes(path)
   );
+}
+
+export function checkoutRouteAllowed(path) {
+  return [
+    '/choose-plan',
+    '/help',
+    '/more/help',
+    '/more/profile',
+    '/reset-password',
+    '/login',
+    '/register',
+    '/forgot-password',
+  ].includes(path);
 }

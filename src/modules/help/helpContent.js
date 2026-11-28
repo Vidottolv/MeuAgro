@@ -68,6 +68,27 @@ const item = (
 // It contains no account data, credentials or backend operations and is precached.
 export const helpArticles = [
   item(
+    'contratacao-obrigatoria',
+    'conta',
+    'Escolher plano e pagar na criação da conta',
+    '/choose-plan',
+    'Novas contas devem contratar um plano antes de acessar os recursos.',
+    [
+      'Crie e confirme a conta. Ao entrar, você verá a escolha obrigatória do plano.',
+      'Selecione um plano publicado e escolha Pix ou cartão de crédito recorrente. Revise preço e condições antes de confirmar.',
+      'Informe os dados do pagador e confirme a assinatura mensal. Abra a página do Asaas para pagar ou informar o cartão.',
+      'Volte ao MeuAgro e use Atualizar contratação para sincronizar o pagamento; então clique em Verificar liberação do acesso.',
+    ],
+    [
+      'Pix exige pagamento manual em cada mês. No cartão, a recorrência mensal é autorizada na página do Asaas. Não informe números de cartão no MeuAgro.',
+      'Escolher plano, criar assinatura ou voltar da página do Asaas não libera o acesso: a confirmação financeira é necessária.',
+      'Se o pagamento não for confirmado, você continua podendo acessar plano, pagamentos, perfil e ajuda. A licença vencida de novas contas volta à área de pagamento.',
+      'Contas existentes antes da instalação desta regra mantêm o acesso anterior. O administrador pode revisar essa exceção.',
+    ],
+    ['plano', 'pix', 'cartao', 'cadastro', 'pagamento'],
+  ),
+
+  item(
     'lite',
     'lite',
     'Como funciona o Consultor Lite',

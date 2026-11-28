@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { useWorkspace } from '../shared/useWorkspace.js';
 import { workspaceRpc, workspaceFunction } from '../../services/workspaceService.js';
 import { safePlanUrl } from './onboardingModel.js';
+defineProps({ checkoutOnly: { type: Boolean, default: false } });
 const emit = defineEmits(['updated']);
 const w = useWorkspace(() => workspaceRpc('app_lifecycle_context'));
 const { data, error, notice, busy, loading } = w;
@@ -74,8 +75,8 @@ async function run(action) {
       </p>
       <p>
         A renovação exige pagamento confirmado e valor compatível com o contrato. Uma cobrança em
-        atraso não elimina outro período já pago. Após o fim da vigência, consulta e exportação
-        permanecem disponíveis.
+        atraso não elimina outro período já pago. Para novas contas, é necessário manter a vigência
+        para acessar os recursos contratados.
       </p>
       <template v-if="data.has_provider">
         <p>

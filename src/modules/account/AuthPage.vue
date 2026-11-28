@@ -160,7 +160,7 @@ function submit() {
       } else
         message.value =
           props.mode === 'register'
-            ? 'Conta criada. Confira seu e-mail para confirmar o cadastro.'
+            ? 'Conta criada. Confira seu e-mail para confirmar o cadastro. Ao entrar, escolha seu plano e conclua o pagamento para começar.'
             : 'Se existir uma conta com esse e-mail, enviaremos as instruções para redefinir a senha.';
     },
   );
@@ -185,6 +185,10 @@ function submit() {
       <div class="auth-card">
         <div class="auth-card__header">
           <h2>{{ labels[mode] }}</h2>
+          <p v-if="mode === 'register'" class="register-plan-note">
+            Após confirmar sua conta, escolha um plano e pague por Pix ou cartão de crédito
+            recorrente para liberar o acesso.
+          </p>
         </div>
         <p v-if="message" class="form-message form-message--success" role="status">{{ message }}</p>
         <p v-if="mutation.error.value || oauthError" class="form-message" role="alert">
