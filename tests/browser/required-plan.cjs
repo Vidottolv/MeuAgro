@@ -175,13 +175,13 @@ const assert = require('node:assert/strict');
       0,
     );
     assert.equal(await page.locator('.bottom-nav__item').count(), 0);
-    await page.getByLabel('Plano para contratar').selectOption('lite');
+    await page.getByRole('radio', { name: 'Selecionar Consultor Lite', exact: true }).check();
     await page.getByLabel('Pagamento da mensalidade').selectOption('CREDIT_CARD');
     assert.equal(
       await page.getByLabel('Pagamento da mensalidade').locator('option[value="BOLETO"]').count(),
       0,
     );
-    await page.getByRole('button', { name: 'Revisar contratação' }).click();
+    await page.getByRole('button', { name: 'Continuar com Consultor Lite' }).click();
     await page.getByRole('heading', { name: 'Revise a oferta', exact: true }).waitFor();
     assert.equal(lastMethod, 'CREDIT_CARD');
     assert.match(page.url(), /choose-plan$/);
@@ -230,7 +230,7 @@ const assert = require('node:assert/strict');
     enabled = false;
     await page.goto('http://127.0.0.1:4199/dashboard');
     await page.waitForURL('**/choose-plan');
-    await page.getByText(/Novas contratações ainda não estão liberadas/).waitFor();
+    await page.getByText(/A contratação online ainda não foi liberada pelo responsável/).waitFor();
     await context.setOffline(true);
     await page.getByRole('link', { name: 'Plano e pagamento', exact: true }).click();
     await page.getByText('Conecte-se para contratar e acompanhar pagamentos.').waitFor();

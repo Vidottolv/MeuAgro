@@ -7,7 +7,8 @@ import { resolveAccessMode } from '../../services/accessModeService.js';
 import { navigate } from '../../js/router.js';
 import '../properties/rural.css';
 const checking = ref(false),
-  error = ref('');
+  error = ref(''),
+  checkout = ref({ hasContract: false, hasSubscription: false });
 let disposed = false;
 async function check() {
   if (checking.value || !navigator.onLine) return;
@@ -41,28 +42,22 @@ onScopeDispose(() => {
       <p class="eyebrow">Bem-vindo ao MeuAgro</p>
       <h2>Escolha seu plano para começar</h2>
       <p>
-        Selecione um plano, revise as condições e conclua o pagamento. Os recursos ficam disponíveis
-        após a confirmação financeira.
+        Escolha abaixo o plano que combina com sua rotina. Depois, revise as condições e pague com
+        Pix ou cartão recorrente.
       </p>
-      <ol>
-        <li>Escolha o plano e a forma de pagamento.</li>
-        <li>Confirme a contratação e abra o pagamento no Asaas.</li>
-        <li>Volte para cá e confira a liberação do acesso.</li>
+      <ol class="checkout-steps">
+        <li>Escolher plano</li>
+        <li>Revisar contratação</li>
+        <li>Pagar no Asaas</li>
       </ol>
-      <p>
-        <strong>Pix:</strong> você paga cada mensalidade manualmente.
-        <strong>Cartão de crédito:</strong> você informa o cartão na página do Asaas e autoriza
-        cobranças mensais recorrentes.
-      </p>
-      <p>
-        O Consultor Lite oferece apenas vendas e comissões, sem modo produtor. Os planos disponíveis
-        e seus preços aparecem abaixo.
-      </p>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <CheckoutPanel required-plan @updated="check" />
-    <LifecyclePanel checkout-only @updated="check" />
-    <section class="rural-panel">
+    <CheckoutPanel required-plan @updated="check" @state="checkout = $event" />
+    <details v-if="checkout.hasSubscription" class="rural-panel payment-history">
+      <summary>Pagamentos, renovação e cancelamento</summary>
+      <LifecyclePanel checkout-only @updated="check" />
+    </details>
+    <section v-if="checkout.hasContract" class="rural-panel">
       <h3>Já concluiu o pagamento?</h3>
       <p>
         A criação da assinatura e o retorno da página de pagamento não confirmam a quitação. Use
@@ -71,13 +66,11 @@ onScopeDispose(() => {
       <button class="button" :disabled="checking" @click="check">
         {{ checking ? 'Verificando…' : 'Verificar liberação do acesso' }}
       </button>
-      <p>
-        Se não houver planos disponíveis ou a contratação estiver desativada, entre em contato com o
-        atendimento. Você continua podendo acessar seu perfil e sair da conta.
-      </p>
-      <a href="/more/profile" data-link>Meu perfil e sair</a> ·
-      <a href="/more/help?topic=contratacao-obrigatoria" data-link>Ajuda com a contratação</a>
     </section>
+    <footer class="choose-plan-footer">
+      <a href="/more/profile" data-link>Meu perfil e sair</a
+      ><a href="/more/help?topic=contratacao-obrigatoria" data-link>Ajuda com a contratação</a>
+    </footer>
   </div>
 </template>
 <style scoped>
@@ -103,5 +96,27 @@ button {
 }
 p {
   overflow-wrap: anywhere;
+}
+.checkout-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  padding-left: 24px;
+  font-size: 0.9rem;
+}
+.choose-plan-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 20px 0;
+}
+.choose-plan-footer a {
+  padding: 8px 0;
+  min-height: 44px;
+}
+.payment-history summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 12px 0;
 }
 </style>

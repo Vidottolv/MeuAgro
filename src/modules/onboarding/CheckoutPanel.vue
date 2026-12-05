@@ -1,28 +1,48 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, nextTick } from 'vue';
 import { useWorkspace } from '../shared/useWorkspace.js';
 import { workspaceRpc, workspaceFunction } from '../../services/workspaceService.js';
+import {
+  checkoutAvailability,
+  supportMail,
+  planFeatures,
+  checkoutMoney,
+} from './checkoutAvailability.js';
 import { safePlanUrl } from './onboardingModel.js';
 defineProps({ requiredPlan: { type: Boolean, default: false } });
-const emit = defineEmits(['updated']);
+const emit = defineEmits(['updated', 'state']);
+const audience = ref('consultants');
 const selected = ref(''),
   method = ref('PIX'),
   accepted = ref(false),
   name = ref(''),
   email = ref(''),
   document = ref('');
-const working = ref(false);
+const working = ref(false),
+  checkoutSummary = ref(null);
 let revision = 0,
   pendingQuote = null;
 const w = useWorkspace(async () => {
   const context = await workspaceRpc('app_checkout_context');
-  let config = { enabled: false, environment: null };
-  try {
-    config = await workspaceFunction('billing-asaas', { action: 'checkout-config' });
-  } catch {
-    /* A conta e o histórico continuam consultáveis. */
-  }
-  return { ...context, config };
+  let config = { enabled: false, environment: null, available: false };
+  let configError = '';
+  const [payment, admin] = await Promise.allSettled([
+    workspaceFunction('billing-asaas', { action: 'checkout-config' }),
+    workspaceRpc('app_is_platform_admin'),
+  ]);
+  if (payment.status === 'fulfilled' && typeof payment.value?.enabled === 'boolean')
+    config = { ...payment.value, available: true };
+  else
+    configError =
+      payment.status === 'rejected'
+        ? payment.reason.message
+        : 'Resposta de pagamento incompatível.';
+  return {
+    ...context,
+    config,
+    configError,
+    isAdmin: admin.status === 'fulfilled' && admin.value === true,
+  };
 });
 const { data, error, notice, loading, busy, status } = w;
 const current = computed(
@@ -37,6 +57,58 @@ const open = computed(
     ['quoted', 'accepted', 'provisioning', 'awaiting_payment', 'review'].includes(
       current.value.status,
     ),
+);
+const availability = computed(() => checkoutAvailability(data.value));
+const publishedPlans = computed(() =>
+  [...(data.value?.plans || [])].sort((a, b) => a.monthly_cents - b.monthly_cents),
+);
+const audienceOptions = [
+  ['consultants', 'Consultores'],
+  ['producer', 'Produtor'],
+  ['company', 'Empresas'],
+  ['all', 'Todos'],
+];
+const audienceOf = (p) =>
+  p.code === 'producer'
+    ? 'producer'
+    : /^company\d+$/.test(p.code)
+      ? 'company'
+      : ['lite', 'independent'].includes(p.code)
+        ? 'consultants'
+        : 'all';
+const visiblePlans = computed(() =>
+  publishedPlans.value.filter((p) => audience.value === 'all' || audienceOf(p) === audience.value),
+);
+function chooseAudience(value) {
+  audience.value = value;
+  if (value !== 'all' && selectedPlan.value && audienceOf(selectedPlan.value) !== value)
+    selected.value = '';
+}
+watch(publishedPlans, (plans) => {
+  if (
+    plans.length &&
+    !plans.some((p) => audience.value === 'all' || audienceOf(p) === audience.value)
+  )
+    audience.value = 'all';
+});
+const selectedPlan = computed(() => data.value?.plans?.find((p) => p.code === selected.value));
+const contact = computed(() => supportMail(data.value?.settings?.support_email));
+const canQuote = computed(
+  () =>
+    availability.value.ready &&
+    !!selectedPlan.value &&
+    !open.value &&
+    !data.value?.has_subscription,
+);
+watch(
+  [data, current],
+  () =>
+    emit('state', {
+      hasContract: !!current.value?.accepted_at || !!data.value?.has_subscription,
+      hasSubscription: !!data.value?.has_subscription,
+      status: current.value?.status || null,
+    }),
+  { immediate: true },
 );
 const labels = {
   quoted: 'Revise a oferta',
@@ -72,7 +144,14 @@ async function perform(body, success) {
     resetPayer();
     notice.value = success;
     await w.load();
-    if (token === revision) emit('updated');
+    if (token === revision) {
+      emit('updated');
+      if (['checkout-quote', 'checkout-start'].includes(body.action)) {
+        await nextTick();
+        checkoutSummary.value?.focus();
+        checkoutSummary.value?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }
+    }
   } catch (e) {
     if (token === revision) {
       error.value = e.message;
@@ -86,6 +165,7 @@ async function perform(body, success) {
   }
 }
 async function quote() {
+  if (!canQuote.value || working.value || loading.value || busy.value) return;
   const signature = JSON.stringify([selected.value, method.value]);
   if (!pendingQuote || pendingQuote.signature !== signature)
     pendingQuote = { signature, id: crypto.randomUUID() };
@@ -147,42 +227,153 @@ function https(value) {
       <p v-if="data.config.environment === 'sandbox'" class="sandbox">
         Ambiente de testes: cobranças simuladas, sem pagamento real.
       </p>
-      <p v-if="!data.settings.enabled || !data.config.enabled">
-        Novas contratações ainda não estão liberadas. Seu histórico e a consulta de cobranças
-        continuam disponíveis.
-      </p>
+      <div v-if="!availability.ready" class="checkout-unavailable" role="status">
+        <h4>
+          {{
+            availability.code === 'connection'
+              ? 'Não foi possível consultar o pagamento'
+              : 'Contratação aguardando liberação'
+          }}
+        </h4>
+        <p v-for="reason in availability.reasons" :key="reason.code">{{ reason.text }}</p>
+        <p v-if="data.plans.length">
+          Você pode conhecer e selecionar os planos abaixo. O pagamento será disponibilizado assim
+          que a contratação for liberada.
+        </p>
+        <a v-if="contact" :href="contact" class="button button--secondary">Falar com o suporte</a>
+        <p v-else>
+          Se você recebeu um convite para usar o MeuAgro, peça ao responsável a liberação da
+          contratação.
+        </p>
+      </div>
+      <details v-if="data.isAdmin" class="checkout-admin">
+        <summary>Configuração da contratação — administrador</summary>
+        <ul>
+          <li>Planos publicados com preço: {{ data.plans.length }}</li>
+          <li>Contratação no banco: {{ data.settings.enabled ? 'ativada' : 'desativada' }}</li>
+          <li>
+            Serviço de pagamento:
+            {{
+              data.config.available
+                ? data.config.enabled
+                  ? 'ativado'
+                  : 'desativado'
+                : 'indisponível'
+            }}
+          </li>
+          <li>Ambiente: {{ data.config.environment || 'não identificado' }}</li>
+        </ul>
+        <p v-if="data.configError">{{ data.configError }}</p>
+        <p>
+          Publique os preços e conclua fornecedor, atendimento e termos nas configurações
+          comerciais. Confira também a ativação da função de cobrança antes de liberar vendas.
+        </p>
+      </details>
       <p v-if="data.has_subscription && !open">
-        Você já tem assinatura vinculada. Use a cobrança e o cancelamento na área do seu plano.
-        Alterações e nova contratação após cancelamento são atendidas pela administração.
+        Você já tem uma assinatura vinculada. Consulte os pagamentos ou o cancelamento abaixo.
+        Alterações e nova contratação após cancelamento são atendidas pelo suporte.
       </p>
       <form
-        v-if="!open && !data.has_subscription && data.settings.enabled && data.config.enabled"
+        v-if="!open && !data.has_subscription"
         @submit.prevent="quote"
+        class="checkout-selector"
       >
         <fieldset :disabled="working || busy || loading">
-          <legend>Escolher plano e pagamento</legend>
-          <p v-if="!data.plans.length">Nenhum plano com preço publicado no momento.</p>
-          <label for="checkout-plan">Plano para contratar</label>
-          <select id="checkout-plan" v-model="selected" required>
-            <option value="">Selecione</option>
-            <option v-for="p in data.plans" :key="p.code" :value="p.code">
-              {{ p.name }} — R$ {{ (p.monthly_cents / 100).toFixed(2).replace('.', ',') }}/mês •
-              {{ p.seat_limit }} pessoas
-            </option>
-          </select>
+          <legend>1. Escolha seu plano</legend>
+          <p v-if="!data.plans.length" class="checkout-empty">
+            Os planos aparecerão aqui com preço e botão de seleção assim que forem publicados.
+            Nenhum pagamento pode ser iniciado antes disso.
+          </p>
+          <div
+            v-if="data.plans.length"
+            class="plan-audiences"
+            role="group"
+            aria-label="Perfil do plano"
+          >
+            <button
+              v-for="[value, label] in audienceOptions"
+              :key="value"
+              type="button"
+              :aria-pressed="audience === value"
+              @click="chooseAudience(value)"
+            >
+              {{ label }}
+            </button>
+          </div>
+          <div class="plan-grid">
+            <label
+              v-for="p in visiblePlans"
+              :key="p.code"
+              class="plan-option"
+              :class="{ 'plan-option--selected': selected === p.code }"
+            >
+              <span class="plan-heading"
+                ><input
+                  type="radio"
+                  name="checkout-plan"
+                  v-model="selected"
+                  :value="p.code"
+                  :aria-label="'Selecionar ' + p.name"
+                  required
+                /><strong>{{ p.name }}</strong></span
+              >
+              <span class="plan-price"
+                >{{ checkoutMoney(p.monthly_cents) }}<small>/mês</small></span
+              >
+              <ul>
+                <li v-for="feature in planFeatures(p)" :key="feature">{{ feature }}</li>
+              </ul>
+              <span class="plan-selection">{{
+                selected === p.code ? 'Plano selecionado' : 'Selecionar este plano'
+              }}</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset v-if="data.plans.length" :disabled="working || busy || loading">
+          <legend>2. Escolha como pagar</legend>
           <label for="checkout-method">Pagamento da mensalidade</label>
           <select id="checkout-method" v-model="method">
             <option value="PIX">Pix</option>
             <option value="CREDIT_CARD">Cartão de crédito — recorrente mensal</option>
           </select>
           <p>
-            Pix: pagamento manual a cada mês. Cartão: cobrança mensal recorrente autorizada na
-            página do Asaas. Você revisará as condições antes de criar qualquer cobrança.
+            {{
+              method === 'PIX'
+                ? 'Você paga cada mensalidade por Pix na página do Asaas. Não há débito automático.'
+                : 'Você informa o cartão na página do Asaas e autoriza as cobranças mensais recorrentes.'
+            }}
           </p>
-          <button :disabled="!selected">Revisar contratação</button>
+          <div v-if="selectedPlan" class="checkout-choice">
+            <strong
+              >{{ selectedPlan.name }} · {{ checkoutMoney(selectedPlan.monthly_cents) }}/mês</strong
+            >
+            <p>
+              Você revisará as condições e os dados do pagador antes de confirmar a assinatura.
+              Escolher um plano não cria cobrança.
+            </p>
+          </div>
+          <button
+            class="button checkout-continue"
+            :disabled="!canQuote || working || busy || loading"
+          >
+            {{
+              working
+                ? 'Preparando contratação…'
+                : selectedPlan
+                  ? 'Continuar com ' + selectedPlan.name
+                  : 'Selecione um plano para continuar'
+            }}
+          </button>
+          <p v-if="!availability.ready">
+            O pagamento ainda não pode ser iniciado. Consulte o aviso de liberação acima.
+          </p>
+          <p class="checkout-note">
+            IA e satélite dependem das condições e ativações específicas. Confira os termos antes de
+            contratar.
+          </p>
         </fieldset>
       </form>
-      <article v-if="current" class="checkout-summary">
+      <article v-if="current" ref="checkoutSummary" tabindex="-1" class="checkout-summary">
         <h4>{{ labels[current.status] || current.status }}</h4>
         <p>
           {{ current.plan_snapshot.name }} •
@@ -305,7 +496,7 @@ function https(value) {
               criação de uma assinatura mensal de R$
               {{ (current.amount_cents / 100).toFixed(2).replace('.', ',') }} no plano acima.</label
             >
-            <button :disabled="!accepted">
+            <button class="button checkout-continue" :disabled="!accepted">
               {{
                 current.status === 'quoted'
                   ? 'Confirmar assinatura mensal'
@@ -371,7 +562,7 @@ label {
   display: block;
   margin: 0.8rem 0;
 }
-input:not([type='checkbox']),
+input:not([type='checkbox']):not([type='radio']),
 select {
   display: block;
   width: 100%;
@@ -393,5 +584,128 @@ a {
   background: #fff0cb;
   padding: 0.8rem;
   border-radius: 8px;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 14px;
+}
+.plan-option {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 2px solid #d8e1da;
+  border-radius: 18px;
+  padding: 18px;
+  margin: 0;
+  cursor: pointer;
+  background: var(--color-surface, #fff);
+}
+.plan-option--selected {
+  border-color: #215f3d;
+  box-shadow: 0 0 0 2px #215f3d18;
+}
+.plan-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.plan-heading input {
+  width: 20px;
+  height: 20px;
+  accent-color: #215f3d;
+  flex-shrink: 0;
+}
+.plan-price {
+  font-size: 1.7rem;
+  font-weight: 800;
+}
+.plan-price small {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.plan-option ul {
+  padding-left: 20px;
+  line-height: 1.5;
+  margin: 0;
+  flex: 1;
+}
+.plan-option li {
+  margin: 0.4rem 0;
+}
+.plan-selection {
+  font-weight: 700;
+  color: var(--color-text, #215f3d);
+}
+.checkout-unavailable {
+  border: 1px solid #d7bb77;
+  background: var(--color-surface, #fff9e9);
+  border-radius: 14px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.checkout-unavailable h4 {
+  margin: 0;
+}
+.checkout-admin {
+  padding: 12px 0;
+}
+.checkout-admin summary {
+  cursor: pointer;
+}
+.checkout-empty,
+.checkout-choice {
+  border-radius: 12px;
+  background: var(--color-surface, #edf4ef);
+  padding: 16px;
+}
+.checkout-continue {
+  width: 100%;
+  min-height: 50px;
+  border: 0;
+  border-radius: 12px;
+  background: #215f3d;
+  color: white;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.checkout-continue:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.checkout-note {
+  font-size: 0.9rem;
+}
+fieldset legend {
+  font-weight: 800;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.checkout-selector {
+  margin-top: 16px;
+}
+.plan-audiences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.plan-audiences button {
+  border: 1px solid #a8bcae;
+  border-radius: 12px;
+  padding: 10px 14px;
+  min-height: 44px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.plan-audiences button[aria-pressed='true'] {
+  background: #215f3d;
+  color: white;
+  border-color: #215f3d;
 }
 </style>
