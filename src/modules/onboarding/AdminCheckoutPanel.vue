@@ -1,4 +1,5 @@
 <script setup>
+import AdminWithdrawalPanel from './AdminWithdrawalPanel.vue';
 import { ref, watch } from 'vue';
 import { useWorkspace } from '../shared/useWorkspace.js';
 import { workspaceRpc, workspaceFunction } from '../../services/workspaceService.js';
@@ -65,6 +66,7 @@ const labels = {
 <template>
   <section class="rural-panel admin-checkout">
     <h3>Contratação pelo aplicativo</h3>
+    <AdminWithdrawalPanel />
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <button :disabled="busy || loading || working" @click="w.load">Atualizar contratações</button>

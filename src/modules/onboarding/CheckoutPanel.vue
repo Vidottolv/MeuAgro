@@ -8,6 +8,7 @@ import {
   planFeatures,
   checkoutMoney,
 } from './checkoutAvailability.js';
+import CheckoutContract from './CheckoutContract.vue';
 import { safePlanUrl } from './onboardingModel.js';
 defineProps({ requiredPlan: { type: Boolean, default: false } });
 const emit = defineEmits(['updated', 'state']);
@@ -120,6 +121,16 @@ const labels = {
   cancelled: 'Oferta descartada',
   rejected: 'Cadastro recusado pelo provedor',
 };
+const acceptedContracts = computed(
+  () => data.value?.checkouts?.filter((item) => item.accepted_at) || [],
+);
+const contractId = ref('');
+const selectedContract = computed(
+  () =>
+    acceptedContracts.value.find((item) => item.id === contractId.value) ||
+    acceptedContracts.value[0],
+);
+watch(w.invalidated, () => (contractId.value = ''));
 function resetPayer() {
   name.value = '';
   email.value = '';
@@ -544,6 +555,18 @@ function https(value) {
           {{ current.environment === 'sandbox' ? 'Teste' : 'Produção' }}.
         </p>
       </article>
+      <section v-if="selectedContract" aria-label="Comprovante e atendimento da contratação">
+        <label v-if="acceptedContracts.length > 1"
+          >Contratação para consultar
+          <select :value="selectedContract.id" @change="contractId = $event.target.value">
+            <option v-for="item in acceptedContracts" :key="item.id" :value="item.id">
+              {{ item.plan_snapshot.name }} —
+              {{ new Date(item.accepted_at).toLocaleDateString('pt-BR') }}
+            </option>
+          </select>
+        </label>
+        <CheckoutContract :key="selectedContract.id" :contract="selectedContract" />
+      </section>
     </template>
   </section>
 </template>
